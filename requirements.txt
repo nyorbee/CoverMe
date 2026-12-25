@@ -1,0 +1,2 @@
+shazamio-core>=2.0.0
+tkinterdnd2>=0.6.4

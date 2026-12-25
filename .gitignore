@@ -1,0 +1,21 @@
+# Nuitka / build
+*.build/
+*.dist/
+*.onefile-build/
+build/
+dist/
+*.exe
+
+# Program log
+coverme.log
+coverme.log.stary
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# IDE
+.idea/
+.vscode/

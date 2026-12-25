@@ -1,0 +1,13 @@
+# Python 3.15 may come with Tk 9. Nuitka 4.4.4 bundles only the Tk 8 files of tkinterdnd2,
+# and without the ones below drag and drop does not work in the exe.
+- module-name: 'tkinterdnd2.TkinterDnD'
+  data-files:
+    - dirs:
+        - 'tkdnd/win-x64-tcl9'
+      when: 'win32'
+  dlls:
+    - from_filenames:
+        relative_path: 'tkdnd/win-x64-tcl9'
+        prefixes:
+          - ''
+      when: 'win32'
