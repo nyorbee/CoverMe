@@ -12,7 +12,7 @@ Got a folder of music with no covers, video stills instead of artwork, or tags l
 
 - **Official covers first** – looks up the single or album artwork on Deezer, then uses the YouTube thumbnail.
 - **Finds the right song** – by the link saved in the file, the file name and length, and, when that isn't enough, by sound (AcoustID, Shazam). When it isn't sure, it asks you instead of guessing.
-- **Fixes tags and names** – artist and title in the right fields, no track numbers or "Official Video" clutter. Tags that already look good are left alone.
+- **Fixes tags and names** – artist and title in the right fields, no track numbers or "Official Video" clutter. Tags that already look good are left alone. Broken Polish letters from old files (`pocz¹tku`) are repaired.
 - **Changes can be undone** – restore the old name and tags, or the original cover, from the right-click menu.
 - **Your own cover** – from a file or an image link, for one file or many at once.
 - **Finds duplicates** – compares the audio within each folder and keeps the better copy. The rest goes to the Recycle Bin.
@@ -90,7 +90,7 @@ pip install -r requirements.txt nuitka
 ```
 
 ```
-python -m nuitka --onefile --remove-output --onefile-tempdir-spec="{CACHE_DIR}/{COMPANY}/{PRODUCT}/{VERSION}" --onefile-cache-mode=cached --windows-console-mode=disable --enable-plugin=tk-inter --user-package-configuration-file=coverme.nuitka-package.config.yml --include-package=shazamio_core --windows-icon-from-ico=coverme.ico --include-data-files=coverme.ico=coverme.ico --include-data-files=created.png=created.png --company-name=nyorbee --product-name=CoverMe --product-version=2.4.2 --output-filename=CoverMe.exe coverme.py
+python -m nuitka --onefile --remove-output --onefile-tempdir-spec="{CACHE_DIR}/{COMPANY}/{PRODUCT}/{VERSION}" --onefile-cache-mode=cached --windows-console-mode=disable --enable-plugin=tk-inter --user-package-configuration-file=coverme.nuitka-package.config.yml --include-package=shazamio_core --windows-icon-from-ico=coverme.ico --include-data-files=coverme.ico=coverme.ico --include-data-files=created.png=created.png --company-name=nyorbee --product-name=CoverMe --product-version=2.4.5 --output-filename=CoverMe.exe coverme.py
 ```
 
 You can also just run `pythonw coverme.py`.
@@ -120,7 +120,7 @@ Masz folder z muzyką bez okładek, z klatkami z filmów zamiast okładek albo z
 
 - **Najpierw oficjalne okładki** – szuka okładki singla albo albumu w Deezerze, a dopiero potem bierze miniaturkę z YouTube.
 - **Znajduje właściwy utwór** – po linku zapisanym w pliku, po nazwie i długości, a gdy to za mało, po dźwięku (AcoustID, Shazam). Gdy nie ma pewności, pyta, zamiast zgadywać.
-- **Poprawia tagi i nazwy** – wykonawca i tytuł trafiają na swoje miejsca, a numery i dopiski typu „Official Video” znikają. Dobrych tagów nie rusza.
+- **Poprawia tagi i nazwy** – wykonawca i tytuł trafiają na swoje miejsca, a numery i dopiski typu „Official Video” znikają. Dobrych tagów nie rusza. Naprawia też krzaki zamiast polskich liter ze starych plików (`pocz¹tku`).
 - **Zmiany da się cofnąć** – starą nazwę i tagi oraz oryginalną okładkę przywrócisz prawym klikiem.
 - **Własna okładka** – z pliku albo z linku do obrazka, do jednego pliku albo do wielu naraz.
 - **Szuka dubli** – porównuje dźwięk w obrębie folderu i zostawia lepszą kopię. Reszta trafia do Kosza.

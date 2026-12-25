@@ -50,7 +50,7 @@ from tkinter import filedialog, messagebox, ttk
 APP_NAME = "CoverMe"
 APP_TITLE = "Cover me!"
 OLD_NAME = "Okladnik"               # tak program nazywał się do wersji 1.8
-APP_VERSION = "2.4.2"
+APP_VERSION = "2.4.5"
 FB_URL = "https://www.facebook.com/ajtiguy"
 GH_URL = "https://github.com/nyorbee"
 WWW_URL = "https://itguy.com.pl"
@@ -134,8 +134,9 @@ EN = {                                                # polski: angielski; {} wy
     "Dociągnij okładki do muzyki w tym folderze": "Get cover art for music in this folder",
     "długość nieznana": "unknown length",
     "ta sama długość": "same length",
-    "dłuższy": "longer",
-    "krótszy": "shorter",
+    "film o {} dłuższy": "video is {} longer",
+    "film o {} krótszy": "video is {} shorter",
+    "Zgodność z plikiem": "Compared to your file",
     "inna wersja? ": "another version? ",
     "Nie znalazłem {} – wskaż w Ustawieniach": "{} not found – set its location in Settings",
     "Nie da się uruchomić {}: {}": "Cannot run {}: {}",
@@ -244,6 +245,7 @@ EN = {                                                # polski: angielski; {} wy
     "Użyj tej okładki": "Use this cover",
     "Inna okładka…": "Another cover…",
     "Pokaż w folderze": "Show in folder",
+    "Odtwórz": "Play",
     "Podmieniaj obecne okładki na oficjalne, gdy są": "Replace covers with official ones if found",
     "Szukaj:": "Search:",
     "Co się dzieje": "Status",
@@ -460,6 +462,7 @@ EN = {                                                # polski: angielski; {} wy
         "Forced mode: download all covers again, even good ones (one Start only)",
     "Gdy YouTube odmawia, użyj ciasteczek z Firefoksa (yt-dlp)": "If YouTube refuses, use Firefox cookies (yt-dlp)",
     "Link w pliku nie prowadzi do YouTube ani innego znanego serwisu z muzyką": "The link in the file doesn't point to YouTube or another known music site",
+    "naprawione polskie znaki w tagach": "fixed broken Polish letters in the tags",
     "Zamknij program, gdy wszystko się uda": "Close the program when everything succeeds",
     "{}   (puste = sam znajdzie; teraz: {})": "{}   (empty = find automatically; now: {})",
     "nie znaleziono": "not found",
@@ -1409,7 +1412,7 @@ def match_hint(c, dur):
     elif abs(diff) <= 3:
         length = tr("ta sama długość")
     else:
-        length = f"{fmt_time(abs(diff))} {tr('dłuższy') if diff > 0 else tr('krótszy')}"
+        length = tr("film o {} dłuższy", fmt_time(diff)) if diff > 0 else tr("film o {} krótszy", fmt_time(-diff))
     return (tr("pasuje, ") if c.get("matches") else tr("inna wersja? ") if c.get("other") else "") + length
 
 
@@ -1468,10 +1471,78 @@ def bare_title(title, artist):
     return not (words and words <= set(norm(title).split()))
 
 
+POLISH = set("ąćęłńóśźżĄĆĘŁŃÓŚŹŻ")
+SIGNS = re.compile(r"(?<=[^\W\d_])[¹³¿\x9c\x9f\xb1\xb6\xbc]|[\x8c\x8f](?=[^\W\d_])")
+INSIDE = re.compile(r"(?<=[^\W\d_])[¹³¿\xb1\xb6\xbc](?=[^\W\d_])|[\x8c\x8f\x9c\x9f]|¯(?=[^\W\d_])|\b[Ss][Ii][êÊ]\b")
+
+
+def as_bytes(text, code):
+    """Bajty, z których powstał tekst źle odczytany w kodowaniu code; znaki sterujące przechodzą bez zmian. None, gdy się nie da."""
+    out = bytearray()
+    for c in text:
+        try:
+            out += c.encode(code)
+        except UnicodeEncodeError:
+            if ord(c) > 255:
+                return None
+            out.append(ord(c))
+    return bytes(out)
+
+
+def unbroken_utf8(text):
+    """„byÄ‡” -> „być”: UTF-8 odczytane jak kodowanie Windowsa. Przypadkiem taki układ bajtów prawie się nie zdarza."""
+    if text.isascii():
+        return text
+    for code in ("cp1250", "cp1252"):
+        raw = as_bytes(text, code)
+        try:
+            new = raw.decode("utf-8") if raw else text
+        except UnicodeDecodeError:
+            continue
+        if new != text and any(c in POLISH for c in new):
+            return new
+    return text
+
+
+def from_windows(text):
+    """„pocz¹tku” -> „początku”: polskie kodowanie Windowsa odczytane jak zachodnie. „” gdy z innych znaków nie wychodzi polski tekst."""
+    raw = as_bytes(text, "cp1252")
+    if raw is None:
+        return ""
+    code = "iso8859_2" if re.search(r"(?<=[^\W\d_])[\xb1\xb6\xbc]", text) else "cp1250"
+    new = raw.decode(code, "replace")
+    odd = {c for c in new if ord(c) > 127 and c not in "„”“’‘–—…°´"}
+    return new if odd and odd <= POLISH else ""
+
+
+def fix_signs(tags, name):
+    """Tagi z naprawionymi polskimi znakami. Znaki, które bywają też w innych językach („señor”, „même”), rusza tylko wtedy,
+    gdy poprawione słowo jest w nazwie pliku albo inny tag tego pliku jest na pewno zepsuty."""
+    out, windows = dict(tags), {}
+    for k in ("title", "artist", "album", "album_artist"):
+        old = tags.get(k) or ""
+        if old.isascii():
+            continue
+        new = unbroken_utf8(old)
+        if new != old:
+            out[k] = new
+        elif from_windows(old) not in ("", old):
+            windows[k] = from_windows(old)
+    # pewne: znak w środku słowa albo co najmniej dwa; samotny na końcu to może być przypis albo „m³”
+    sure = any(INSIDE.search(tags[k]) or len(SIGNS.findall(tags[k])) > 1
+               or "¿" in tags[k] and "?" not in tags[k] for k in windows)      # hiszpańskie „¿” zawsze domyka „?”
+    known = set(re.findall(r"\w+", unicodedata.normalize("NFC", unbroken_utf8(name)).casefold()))
+    for k, new in windows.items():
+        words = [w for w in re.findall(r"\w+", new.casefold()) if any(c in POLISH and c != "ó" for c in w)]
+        if sure or words and all(w in known for w in words):
+            out[k] = new
+    return out
+
+
 def tidy_name(name):
     """Nazwa bez numeru ścieżki i podkreśleń: „007_Bon_Jovi_-_Always” -> „Bon Jovi - Always”.
     Liczb z nazw zespołów nie rusza: „2 Unlimited - No Limit”, „50 Cent - In Da Club”, „311 - Amber”."""
-    n = html.unescape(name)
+    n = unbroken_utf8(html.unescape(name))
     if "_" in n and " " not in n.strip():
         n = n.replace("_", " ")
     elif re.match(r"0\d{1,2}_", n):                     # „19_26 & YUBIK” to zespół, a nie numer
@@ -2499,8 +2570,14 @@ class Engine:
         """Jak _process, tylko zapamiętuje nazwę i tagi sprzed zmian."""
         seen = {}
         res = self._process(path, step, {**opts, "seen": seen}, *args, **kw)
+        if seen.get("signs"):
+            note = tr("naprawione polskie znaki w tagach")
+            res["how"] = "\n".join(x for x in (res.get("how"), note) if x)
+            if res["state"] == "has":                    # okładka bez zmian, ale plik został poprawiony
+                res["state"] = "done"
+            res.setdefault("path", path)
         new = res.get("path")
-        if self.history and new and "tags" in seen and (res["state"] == "done" or new != path):
+        if self.history and new and "tags" in seen and (res["state"] == "done" or seen.get("signs") or new != path):
             old = seen["tags"]
             try:
                 now = self.read_mp3(new)["tags"]
@@ -2542,6 +2619,15 @@ class Engine:
             tags, dur = info["tags"], info["duration"]
             if "seen" in opts:
                 opts["seen"]["tags"] = dict(tags)
+            if not is_flac(path):
+                fixed = fix_signs(tags, base_name(path))
+                new = {k: v for k, v in fixed.items() if v != tags.get(k)}
+                if new and opts["titles"]:
+                    commit()
+                    self.embed(path, None, new, step)
+                    if "seen" in opts:
+                        opts["seen"]["signs"] = True
+                tags = info["tags"] = fixed
             on_cover(info["cover"])
             link = self._from_tags(tags)
             name = base_name(path)
@@ -3594,6 +3680,7 @@ class App:
             w.bind("<F2>", lambda _e: self.open_rename())
             w.bind("<Control-c>", lambda _e: self.copy_title())
             w.bind("<Control-t>", lambda _e: self.open_tags())
+            w.bind("<Control-p>", lambda _e: self.play())
         self.show_view(self.settings["view"], False)
 
     # --- okładki albo lista, filtry i motyw
@@ -3978,6 +4065,7 @@ class App:
                 res = self.engine.process(path, step, opts, pick,
                                           lambda has: self.ui.put(("cover", iid, gen, has)), cands, commit)
                 if res["state"] == "later" or (res.get("limited") and tries < 3):
+                    it.saving = False                    # naprawa znaków w tagach mogła już coś zapisać
                     text = tr("Wrócę po przerwie Shazama") if res.get("limited") else tr("Czeka na rozpoznanie")
                     self.ui.put(("queued", iid, gen, 30, text, res))
                     self.slow.put((not it.manual, next(self.order), (
@@ -4295,6 +4383,18 @@ class App:
         if it and WIN:
             subprocess.Popen(f'explorer /select,"{it.path}"')
 
+    def play(self):
+        """Puszcza zaznaczony plik w domyślnym odtwarzaczu Windowsa."""
+        it = self.items.get(self.selected())
+        if not it:
+            return
+        try:
+            os.startfile(it.path)
+        except (OSError, AttributeError) as e:
+            self.toast = (tr("Nie da się otworzyć: {}", e), time.monotonic() + 6)
+            self.refresh()
+            self.root.after(6100, self.refresh)
+
     # --- menu pod prawym klikiem na liście
     def show_menu(self, e):
         iid = self.row_at(e)
@@ -4309,6 +4409,7 @@ class App:
         old = sum(bool(self.history.get(it.path)) for it in its)
         skipped = all(it.state == "skip" for it in its)
         groups = (
+            ((one, "\ue768", C_GREEN, tr("Odtwórz"), "Ctrl+P", self.play),),
             ((one and not its[0].saving, "\ue8b9", C_ACCENT, tr("Inna okładka…"), "", self.choose_selected),
              (True, "\ue8e5", C_ACCENT, tr("Własna okładka: plik lub link…") + n, "", self.own_cover),
              (True, "\ue896", C_ACCENT, tr("Ściągnij okładkę od nowa") + n, "", self.force_again),
@@ -4458,7 +4559,7 @@ class App:
             tags = Engine(self.settings).read_mp3(it.path)["tags"]
         except (AppError, OSError):
             tags = {}
-        return suggest_name(base_name(it.path), tags)
+        return suggest_name(base_name(it.path), fix_signs(tags, base_name(it.path)))
 
     def copy_title(self):
         it = self.items.get(self.selected())
@@ -4626,7 +4727,7 @@ class Chooser(Dialog):
         self.iid, self.it = iid, app.items[iid]
         self.cands, self.token, self.searching, self.song = [], 0, False, self.it.song
         self.touched = False                         # po własnym szukaniu lub wyborze nie podmieniamy listy
-        super().__init__(app, tr("Wybierz okładkę"), 900, 540)
+        super().__init__(app, tr("Wybierz okładkę"), 980, 540)
         stem = os.path.splitext(os.path.basename(self.it.path))[0]
         self.stem = stem
         self.l_head = label(self, stem, size=11, bold=True, wraplength=app.px(830))
@@ -4673,7 +4774,7 @@ class Chooser(Dialog):
         self.tree = ttk.Treeview(body, style="Small.Treeview", columns=("ch", "dur", "hint"), selectmode="browse")
         self.tree.tag_configure("good", foreground=C_GREEN)
         for col, text, w, s in (("#0", tr("Film"), 230, True), ("ch", tr("Kanał"), 115, False), ("dur", tr("Długość"), 60, False),
-                                ("hint", tr("Zgodność"), 165, False)):
+                                ("hint", tr("Zgodność z plikiem"), 215, False)):
             self.tree.heading(col, text=text, anchor="w")
             self.tree.column(col, width=app.px(w), stretch=s, anchor="w")
         self.tree.pack(side="left", fill="both", expand=True)
